@@ -1,0 +1,24 @@
+[package]
+name = "uncertain-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "raster_uncertainty"
+crate-type = ["cdylib"]
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+ndarray = { workspace = true }
+numpy = { workspace = true }
+pyo3 = { workspace = true }
+uncertain-core = { workspace = true }
+uncertain-bandmath = { workspace = true }
+uncertain-autodiff = { workspace = true }
+uncertain-spatial = { workspace = true }
+uncertain-mc = { workspace = true }

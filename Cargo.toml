@@ -1,0 +1,77 @@
+[package]
+name = "raster-uncertainty-engine"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Per-pixel raster uncertainty propagation engine (workspace acceptance harness)"
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+keywords = ["remote-sensing", "uncertainty", "ndvi", "geospatial", "rust"]
+categories = ["science", "mathematics"]
+
+[lib]
+name = "raster_uncertainty_engine"
+path = "src/lib.rs"
+
+[workspace]
+members = [
+    "crates/uncertain-core",
+    "crates/uncertain-bandmath",
+    "crates/uncertain-autodiff",
+    "crates/uncertain-spatial",
+    "crates/uncertain-mc",
+    "crates/uncertain-py",
+]
+default-members = [
+    ".",
+    "crates/uncertain-core",
+    "crates/uncertain-bandmath",
+    "crates/uncertain-autodiff",
+    "crates/uncertain-spatial",
+    "crates/uncertain-mc",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/shadioajumao-hyb/raster-uncertainty-engine"
+
+[workspace.dependencies]
+ndarray = { version = "0.16", features = ["rayon"] }
+nalgebra = "0.33"
+rayon = "1.10"
+num-traits = "0.2"
+rand = { version = "0.8", features = ["std", "std_rng"] }
+rand_xoshiro = "0.6"
+rustfft = "6.2"
+memmap2 = "0.9"
+pyo3 = "0.22"
+numpy = "0.22"
+criterion = "0.5"
+
+uncertain-core = { path = "crates/uncertain-core" }
+uncertain-bandmath = { path = "crates/uncertain-bandmath" }
+uncertain-autodiff = { path = "crates/uncertain-autodiff" }
+uncertain-spatial = { path = "crates/uncertain-spatial" }
+uncertain-mc = { path = "crates/uncertain-mc" }
+
+[dev-dependencies]
+uncertain-core = { workspace = true }
+uncertain-bandmath = { workspace = true }
+uncertain-autodiff = { workspace = true }
+uncertain-spatial = { workspace = true }
+uncertain-mc = { workspace = true }
+ndarray = { workspace = true }
+rayon = { workspace = true }
+rand = { workspace = true }
+criterion = { workspace = true }
+
+[[bench]]
+name = "engine_bench"
+harness = false
+
+[profile.release]
+opt-level = 3
+debug = false

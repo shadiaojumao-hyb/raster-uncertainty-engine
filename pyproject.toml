@@ -1,0 +1,36 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "raster-uncertainty"
+version = "0.1.0"
+description = "Per-pixel raster uncertainty propagation engine (fusion, autodiff, spatial, Monte-Carlo)"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = ["numpy>=1.20"]
+license = { text = "MIT OR Apache-2.0" }
+keywords = ["remote-sensing", "uncertainty", "ndvi", "geospatial", "rust"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.urls]
+Homepage = "https://github.com/shadioajumao-hyb/raster-uncertainty-engine"
+Repository = "https://github.com/shadioajumao-hyb/raster-uncertainty-engine"
+Issues = "https://github.com/shadioajumao-hyb/raster-uncertainty-engine/issues"
+
+[tool.maturin]
+manifest-path = "crates/uncertain-py/Cargo.toml"
+module-name = "raster_uncertainty"
+features = ["extension-module"]
+strip = true

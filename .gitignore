@@ -1,0 +1,21 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Python / maturin
+/dist/
+*.whl
+*.tar.gz
+*.pyd
+*.so
+*.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+.maturin/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

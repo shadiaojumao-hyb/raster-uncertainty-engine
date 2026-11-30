@@ -1,0 +1,17 @@
+# Normalise line endings so Windows checkouts match CI (rustfmt/clippy are happy
+# with either, but byte-identical reviews are not).
+* text=auto eol=lf
+
+*.rs text eol=lf
+*.py text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+
+*.whl binary
+*.tar.gz binary
+*.pyd binary
+*.dll binary
+*.so binary

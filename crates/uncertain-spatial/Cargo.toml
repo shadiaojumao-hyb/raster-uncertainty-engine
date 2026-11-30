@@ -1,0 +1,12 @@
+[package]
+name = "uncertain-spatial"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ndarray = { workspace = true }
+nalgebra = { workspace = true }
+rayon = { workspace = true }
+uncertain-core = { workspace = true }

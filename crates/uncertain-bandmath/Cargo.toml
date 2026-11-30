@@ -1,0 +1,11 @@
+[package]
+name = "uncertain-bandmath"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ndarray = { workspace = true }
+rayon = { workspace = true }
+uncertain-core = { workspace = true }
