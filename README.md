@@ -4,7 +4,7 @@ Per-pixel uncertainty propagation for raster and remote-sensing workloads —
 five numerical kernels in pure Rust CPU code, exposed to Python through a
 single zero-copy PyO3 module.
 
-[![CI](https://github.com/shadioajumao-hyb/raster-uncertainty-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/shadioajumao-hyb/raster-uncertainty-engine/actions/workflows/ci.yml)
+[![CI](https://github.com/shadiaojumao-hyb/raster-uncertainty-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/shadiaojumao-hyb/raster-uncertainty-engine/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Rust](https://img.shields.io/badge/rust-stable-orange.svg)](https://www.rust-lang.org)
 
@@ -37,7 +37,7 @@ Until the first PyPI release, build from source (requires a Rust toolchain):
 
 ```bash
 pip install maturin
-git clone https://github.com/shadioajumao-hyb/raster-uncertainty-engine
+git clone https://github.com/shadiaojumao-hyb/raster-uncertainty-engine
 cd raster-uncertainty-engine
 maturin develop --release
 ```

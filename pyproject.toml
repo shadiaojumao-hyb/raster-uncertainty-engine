@@ -25,9 +25,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/shadioajumao-hyb/raster-uncertainty-engine"
-Repository = "https://github.com/shadioajumao-hyb/raster-uncertainty-engine"
-Issues = "https://github.com/shadioajumao-hyb/raster-uncertainty-engine/issues"
+Homepage = "https://github.com/shadiaojumao-hyb/raster-uncertainty-engine"
+Repository = "https://github.com/shadiaojumao-hyb/raster-uncertainty-engine"
+Issues = "https://github.com/shadiaojumao-hyb/raster-uncertainty-engine/issues"
 
 [tool.maturin]
 manifest-path = "crates/uncertain-py/Cargo.toml"
