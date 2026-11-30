@@ -13,6 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Keep PyO3 on a supported interpreter: ubuntu-latest now ships Python
+      # 3.14, which PyO3 0.22 refuses to build against.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Point PyO3 at the pinned interpreter
+        run: echo "PYO3_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
