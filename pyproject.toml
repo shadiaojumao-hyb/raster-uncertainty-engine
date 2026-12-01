@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "raster-uncertainty"
 version = "0.1.0"
-description = "Per-pixel raster uncertainty propagation engine (fusion, autodiff, spatial, Monte-Carlo)"
+description = "Spatial uncertainty analysis platform: blind noise estimation, attribution, zonal totals, change confidence, fusion, Monte-Carlo"
 readme = "README.md"
 requires-python = ">=3.8,<3.14"
 dependencies = ["numpy>=1.20"]

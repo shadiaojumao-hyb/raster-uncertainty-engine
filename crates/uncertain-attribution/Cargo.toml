@@ -1,0 +1,18 @@
+[package]
+name = "uncertain-attribution"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Per-pixel variance attribution and dominant error-source mapping"
+
+[dependencies]
+ndarray = { workspace = true }
+rayon = { workspace = true }
+uncertain-core = { workspace = true }
+uncertain-autodiff = { workspace = true }
+
+[dev-dependencies]
+num-traits = { workspace = true }
+rand = { workspace = true }
+rand_xoshiro = { workspace = true }

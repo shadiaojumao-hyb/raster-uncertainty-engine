@@ -1,0 +1,16 @@
+[package]
+name = "uncertain-fusion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Precision-weighted multi-source raster fusion with missing-data handling"
+
+[dependencies]
+ndarray = { workspace = true }
+rayon = { workspace = true }
+uncertain-core = { workspace = true }
+
+[dev-dependencies]
+rand = { workspace = true }
+rand_xoshiro = { workspace = true }

@@ -554,6 +554,232 @@ pub fn run_monte_carlo(
     })
 }
 
+/// Physical bounds for Monte-Carlo perturbation sampling.
+///
+/// Bounded domains sample in an unbounded logit space and map the correlated
+/// Gaussian field back with a smooth logistic transform, so every realisation
+/// stays inside the physical interval without clipping artefacts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BoundedDomain {
+    /// No bounds; samples are `nominal + sigma * field`.
+    Unbounded,
+    /// `[0, 1]` — reflectance, fractional cover.
+    UnitInterval,
+    /// `[-1, 1]` — NDVI / NDWI.
+    SymmetricUnit,
+    /// Arbitrary `[a, b]` with `a < b`.
+    Custom(f64, f64),
+}
+
+impl BoundedDomain {
+    /// The interval, or `None` for [`BoundedDomain::Unbounded`].
+    pub fn bounds(self) -> Option<(f64, f64)> {
+        match self {
+            BoundedDomain::Unbounded => None,
+            BoundedDomain::UnitInterval => Some((0.0, 1.0)),
+            BoundedDomain::SymmetricUnit => Some((-1.0, 1.0)),
+            BoundedDomain::Custom(a, b) => Some((a, b)),
+        }
+    }
+
+    fn map(self, eta: f64) -> f64 {
+        match self.bounds() {
+            None => eta,
+            Some((a, b)) => {
+                let s = 1.0 / (1.0 + (-eta).exp());
+                (a + (b - a) * s).clamp(a, b)
+            }
+        }
+    }
+}
+
+/// Deterministic bounded sampler: `x = domain.map(logit(x0) + sigma_eta * z)`.
+pub struct BoundedSampler {
+    nominal: Array2<f64>,
+    logit0: Array2<f64>,
+    sigma_eta: Array2<f64>,
+    domain: BoundedDomain,
+    generator: SpatialFieldGenerator,
+}
+
+impl BoundedSampler {
+    /// Build a sampler; `sigma` is the standard deviation in the output space.
+    pub fn new(
+        nominal: ArrayView2<f64>,
+        sigma: ArrayView2<f64>,
+        domain: BoundedDomain,
+        cfg: &McConfig,
+    ) -> Result<Self> {
+        let (h, w) = nominal.dim();
+        if sigma.dim() != (h, w) {
+            return Err(CoreError::ShapeMismatch {
+                expected: format!("sigma [{h}, {w}]"),
+                got: format!("{:?}", sigma.dim()),
+            });
+        }
+        if sigma.iter().any(|s| !s.is_finite() || *s < 0.0) {
+            return Err(CoreError::InvalidGeometry(
+                "sigma must be finite and non-negative".into(),
+            ));
+        }
+        if nominal.iter().any(|v| !v.is_finite()) {
+            return Err(CoreError::InvalidGeometry(
+                "nominal values must be finite".into(),
+            ));
+        }
+        if let Some((a, b)) = domain.bounds() {
+            if !(a.is_finite() && b.is_finite() && a < b) {
+                return Err(CoreError::InvalidGeometry(
+                    "bounded domain needs finite a < b".into(),
+                ));
+            }
+        }
+        let mut logit0 = Array2::<f64>::zeros((h, w));
+        let mut sigma_eta = Array2::<f64>::zeros((h, w));
+        for y in 0..h {
+            for x in 0..w {
+                let s = sigma[[y, x]];
+                match domain.bounds() {
+                    None => {
+                        logit0[[y, x]] = nominal[[y, x]];
+                        sigma_eta[[y, x]] = s;
+                    }
+                    Some((a, b)) => {
+                        let u = ((nominal[[y, x]] - a) / (b - a)).clamp(1e-9, 1.0 - 1e-9);
+                        logit0[[y, x]] = (u / (1.0 - u)).ln();
+                        // Delta-method conversion of an output-space sigma.
+                        sigma_eta[[y, x]] = s / (u * (1.0 - u));
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            nominal: nominal.to_owned(),
+            logit0,
+            sigma_eta,
+            domain,
+            generator: SpatialFieldGenerator::new(h, w, cfg.range, cfg.spectrum, cfg.seed),
+        })
+    }
+
+    /// The configured domain.
+    pub fn domain(&self) -> BoundedDomain {
+        self.domain
+    }
+
+    /// Deterministic realisation `k`, guaranteed inside the physical bounds.
+    pub fn sample(&self, k: usize) -> Array2<f64> {
+        let field = self.generator.field(k);
+        let (h, w) = self.nominal.dim();
+        let mut out = Array2::<f64>::zeros((h, w));
+        for y in 0..h {
+            for x in 0..w {
+                out[[y, x]] = self
+                    .domain
+                    .map(self.logit0[[y, x]] + self.sigma_eta[[y, x]] * field[[y, x]]);
+            }
+        }
+        out
+    }
+}
+
+/// Monte-Carlo propagation restricted to a physical domain.
+///
+/// The operator and statistics are identical to [`run_monte_carlo`]; only the
+/// perturbation sampling changes (logit-normal inside [`BoundedDomain`]).
+pub fn run_monte_carlo_bounded(
+    nominal: ArrayView2<f64>,
+    sigma: ArrayView2<f64>,
+    op: McOp,
+    cfg: &McConfig,
+    domain: BoundedDomain,
+) -> Result<McStats> {
+    if cfg.iterations == 0 {
+        return Err(CoreError::InvalidGeometry(
+            "monte-carlo needs at least one iteration".into(),
+        ));
+    }
+    let sampler = BoundedSampler::new(nominal, sigma, domain, cfg)?;
+    let nominal_owned = nominal.to_owned();
+    let (h, w) = nominal_owned.dim();
+    let nominal_class: Array2<u8> = nominal_owned.mapv(|v| op.class_of(v));
+
+    let strips = STRIP_COUNT.min(h.max(1));
+    let bounds: Vec<(usize, usize)> = (0..strips)
+        .map(|s| {
+            let y0 = s * h / strips;
+            let y1 = (s + 1) * h / strips;
+            (y0, y1)
+        })
+        .collect();
+    let mut strip_accs: Vec<Vec<Acc>> = bounds
+        .iter()
+        .map(|&(y0, y1)| vec![Acc::default(); (y1 - y0) * w])
+        .collect();
+
+    for k in 0..cfg.iterations {
+        let real = sampler.sample(k);
+        let realised = op.apply(&real);
+        strip_accs
+            .par_iter_mut()
+            .zip(bounds.par_iter())
+            .for_each(|(acc, &(y0, y1))| {
+                for y in y0..y1 {
+                    let row = (y - y0) * w;
+                    for x in 0..w {
+                        let v = realised[[y, x]];
+                        let class = op.class_of(v);
+                        let (positive, flipped) = match op {
+                            McOp::HardThreshold { .. } => {
+                                (class == 1, class != nominal_class[[y, x]])
+                            }
+                            _ => (false, false),
+                        };
+                        acc[row + x].push(v, positive, flipped);
+                    }
+                }
+            });
+    }
+
+    let mut total = vec![Acc::default(); h * w];
+    for (s, &(y0, y1)) in bounds.iter().enumerate() {
+        for y in y0..y1 {
+            let row = (y - y0) * w;
+            for x in 0..w {
+                total[y * w + x].merge(&strip_accs[s][row + x]);
+            }
+        }
+    }
+
+    let mut mean = Array2::<f64>::zeros((h, w));
+    let mut variance = Array2::<f64>::zeros((h, w));
+    let mut flip_rate = Array2::<f64>::zeros((h, w));
+    let mut entropy = Array2::<f64>::zeros((h, w));
+    for y in 0..h {
+        for x in 0..w {
+            let a = total[y * w + x];
+            mean[[y, x]] = a.mean;
+            variance[[y, x]] = if a.n > 0.0 { a.m2 / a.n } else { 0.0 };
+            if matches!(op, McOp::HardThreshold { .. }) {
+                let p = a.positives as f64 / a.n;
+                flip_rate[[y, x]] = a.flips as f64 / a.n;
+                entropy[[y, x]] = if p <= 0.0 || p >= 1.0 {
+                    0.0
+                } else {
+                    -p * p.ln() - (1.0 - p) * (1.0 - p).ln()
+                };
+            }
+        }
+    }
+    Ok(McStats {
+        mean,
+        variance,
+        flip_rate,
+        entropy,
+        iterations: cfg.iterations,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,6 +888,67 @@ mod tests {
         }
         for v in s.entropy.iter() {
             assert!((*v - std::f64::consts::LN_2).abs() < 0.15, "entropy {v}");
+        }
+    }
+
+    #[test]
+    fn bounded_sampling_stays_inside_physical_interval() {
+        let nominal = Array2::from_elem((16, 16), 0.01);
+        let sigma = Array2::from_elem((16, 16), 0.05);
+        let cfg = McConfig {
+            iterations: 500,
+            seed: 7,
+            range: 2.0,
+            spectrum: SpectrumKind::Gaussian,
+        };
+        let sampler = BoundedSampler::new(
+            nominal.view(),
+            sigma.view(),
+            BoundedDomain::UnitInterval,
+            &cfg,
+        )
+        .unwrap();
+        for k in 0..500 {
+            let sample = sampler.sample(k);
+            for v in sample.iter() {
+                assert!(*v >= 0.0 && *v <= 1.0, "realisation {k} left [0,1]: {v}");
+            }
+        }
+        let stats = run_monte_carlo_bounded(
+            nominal.view(),
+            sigma.view(),
+            McOp::HardThreshold { threshold: 0.05 },
+            &cfg,
+            BoundedDomain::UnitInterval,
+        )
+        .unwrap();
+        for v in stats.mean.iter() {
+            assert!(v.is_finite() && *v >= 0.0 && *v <= 1.0);
+        }
+        for v in stats.variance.iter() {
+            assert!(v.is_finite() && *v >= 0.0);
+        }
+
+        // Symmetric and custom domains are honoured as well.
+        let sym = BoundedSampler::new(
+            Array2::from_elem((4, 4), 0.2).view(),
+            Array2::from_elem((4, 4), 0.3).view(),
+            BoundedDomain::SymmetricUnit,
+            &cfg,
+        )
+        .unwrap();
+        for v in sym.sample(3).iter() {
+            assert!(*v >= -1.0 && *v <= 1.0);
+        }
+        let custom = BoundedSampler::new(
+            Array2::from_elem((4, 4), 10.0).view(),
+            Array2::from_elem((4, 4), 2.0).view(),
+            BoundedDomain::Custom(9.0, 11.0),
+            &cfg,
+        )
+        .unwrap();
+        for v in custom.sample(4).iter() {
+            assert!(*v >= 9.0 && *v <= 11.0);
         }
     }
 }

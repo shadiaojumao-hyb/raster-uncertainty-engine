@@ -3,7 +3,7 @@ name = "raster-uncertainty-engine"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Per-pixel raster uncertainty propagation engine (workspace acceptance harness)"
+description = "Spatial uncertainty analysis platform for raster and remote-sensing workloads"
 license = "MIT OR Apache-2.0"
 repository.workspace = true
 keywords = ["remote-sensing", "uncertainty", "ndvi", "geospatial", "rust"]
@@ -20,6 +20,11 @@ members = [
     "crates/uncertain-autodiff",
     "crates/uncertain-spatial",
     "crates/uncertain-mc",
+    "crates/uncertain-estimator",
+    "crates/uncertain-attribution",
+    "crates/uncertain-zonal",
+    "crates/uncertain-temporal",
+    "crates/uncertain-fusion",
     "crates/uncertain-py",
 ]
 default-members = [
@@ -29,6 +34,11 @@ default-members = [
     "crates/uncertain-autodiff",
     "crates/uncertain-spatial",
     "crates/uncertain-mc",
+    "crates/uncertain-estimator",
+    "crates/uncertain-attribution",
+    "crates/uncertain-zonal",
+    "crates/uncertain-temporal",
+    "crates/uncertain-fusion",
 ]
 resolver = "2"
 
@@ -56,9 +66,19 @@ uncertain-bandmath = { path = "crates/uncertain-bandmath" }
 uncertain-autodiff = { path = "crates/uncertain-autodiff" }
 uncertain-spatial = { path = "crates/uncertain-spatial" }
 uncertain-mc = { path = "crates/uncertain-mc" }
+uncertain-estimator = { path = "crates/uncertain-estimator" }
+uncertain-attribution = { path = "crates/uncertain-attribution" }
+uncertain-zonal = { path = "crates/uncertain-zonal" }
+uncertain-temporal = { path = "crates/uncertain-temporal" }
+uncertain-fusion = { path = "crates/uncertain-fusion" }
 
 [dev-dependencies]
 uncertain-core = { workspace = true }
+uncertain-estimator = { workspace = true }
+uncertain-attribution = { workspace = true }
+uncertain-zonal = { workspace = true }
+uncertain-temporal = { workspace = true }
+uncertain-fusion = { workspace = true }
 uncertain-bandmath = { workspace = true }
 uncertain-autodiff = { workspace = true }
 uncertain-spatial = { workspace = true }
@@ -66,6 +86,7 @@ uncertain-mc = { workspace = true }
 ndarray = { workspace = true }
 rayon = { workspace = true }
 rand = { workspace = true }
+rand_xoshiro = { workspace = true }
 criterion = { workspace = true }
 
 [[bench]]

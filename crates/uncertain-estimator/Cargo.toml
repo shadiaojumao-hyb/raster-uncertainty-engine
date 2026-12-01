@@ -1,0 +1,16 @@
+[package]
+name = "uncertain-estimator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Single-image blind noise estimation and spatial correlation range retrieval"
+
+[dependencies]
+ndarray = { workspace = true }
+rayon = { workspace = true }
+uncertain-core = { workspace = true }
+
+[dev-dependencies]
+rand = { workspace = true }
+rand_xoshiro = { workspace = true }

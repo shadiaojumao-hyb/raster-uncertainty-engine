@@ -649,12 +649,18 @@ dependencies = [
  "criterion",
  "ndarray",
  "rand",
+ "rand_xoshiro",
  "rayon",
+ "uncertain-attribution",
  "uncertain-autodiff",
  "uncertain-bandmath",
  "uncertain-core",
+ "uncertain-estimator",
+ "uncertain-fusion",
  "uncertain-mc",
  "uncertain-spatial",
+ "uncertain-temporal",
+ "uncertain-zonal",
 ]
 
 [[package]]
@@ -879,6 +885,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "uncertain-attribution"
+version = "0.1.0"
+dependencies = [
+ "ndarray",
+ "num-traits",
+ "rand",
+ "rand_xoshiro",
+ "rayon",
+ "uncertain-autodiff",
+ "uncertain-core",
+]
+
+[[package]]
 name = "uncertain-autodiff"
 version = "0.1.0"
 dependencies = [
@@ -904,6 +923,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "uncertain-estimator"
+version = "0.1.0"
+dependencies = [
+ "ndarray",
+ "rand",
+ "rand_xoshiro",
+ "rayon",
+ "uncertain-core",
+]
+
+[[package]]
+name = "uncertain-fusion"
+version = "0.1.0"
+dependencies = [
+ "ndarray",
+ "rand",
+ "rand_xoshiro",
+ "rayon",
+ "uncertain-core",
+]
+
+[[package]]
 name = "uncertain-mc"
 version = "0.1.0"
 dependencies = [
@@ -922,11 +963,16 @@ dependencies = [
  "ndarray",
  "numpy",
  "pyo3",
+ "uncertain-attribution",
  "uncertain-autodiff",
  "uncertain-bandmath",
  "uncertain-core",
+ "uncertain-estimator",
+ "uncertain-fusion",
  "uncertain-mc",
  "uncertain-spatial",
+ "uncertain-temporal",
+ "uncertain-zonal",
 ]
 
 [[package]]
@@ -937,6 +983,28 @@ dependencies = [
  "ndarray",
  "rayon",
  "uncertain-core",
+]
+
+[[package]]
+name = "uncertain-temporal"
+version = "0.1.0"
+dependencies = [
+ "ndarray",
+ "rayon",
+ "uncertain-core",
+]
+
+[[package]]
+name = "uncertain-zonal"
+version = "0.1.0"
+dependencies = [
+ "ndarray",
+ "rand",
+ "rand_xoshiro",
+ "rayon",
+ "rustfft",
+ "uncertain-core",
+ "uncertain-spatial",
 ]
 
 [[package]]

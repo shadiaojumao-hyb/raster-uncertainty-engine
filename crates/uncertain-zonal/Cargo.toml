@@ -1,0 +1,18 @@
+[package]
+name = "uncertain-zonal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Spatially correlated zonal block variance via 2D FFT"
+
+[dependencies]
+ndarray = { workspace = true }
+rayon = { workspace = true }
+rustfft = { workspace = true }
+uncertain-core = { workspace = true }
+uncertain-spatial = { workspace = true }
+
+[dev-dependencies]
+rand = { workspace = true }
+rand_xoshiro = { workspace = true }
