@@ -644,7 +644,7 @@ dependencies = [
 
 [[package]]
 name = "raster-uncertainty-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "ndarray",
@@ -886,7 +886,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "uncertain-attribution"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ndarray",
  "num-traits",
@@ -899,14 +899,14 @@ dependencies = [
 
 [[package]]
 name = "uncertain-autodiff"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "num-traits",
 ]
 
 [[package]]
 name = "uncertain-bandmath"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ndarray",
  "rayon",
@@ -915,7 +915,7 @@ dependencies = [
 
 [[package]]
 name = "uncertain-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "memmap2",
  "ndarray",
@@ -924,7 +924,7 @@ dependencies = [
 
 [[package]]
 name = "uncertain-estimator"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ndarray",
  "rand",
@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "uncertain-fusion"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ndarray",
  "rand",
@@ -946,7 +946,7 @@ dependencies = [
 
 [[package]]
 name = "uncertain-mc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ndarray",
  "rand",
@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "uncertain-py"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ndarray",
  "numpy",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "uncertain-spatial"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nalgebra",
  "ndarray",
@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "uncertain-temporal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ndarray",
  "rayon",
@@ -996,7 +996,7 @@ dependencies = [
 
 [[package]]
 name = "uncertain-zonal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ndarray",
  "rand",

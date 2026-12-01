@@ -59,8 +59,9 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ github.ref_name }}
+          body_path: docs/release.md
           files: |
             dist/*.whl
             dist/SHA256SUMS
-          generate_release_notes: true
           fail_on_unmatched_files: true

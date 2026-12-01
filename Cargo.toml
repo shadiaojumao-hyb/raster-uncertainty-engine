@@ -1,6 +1,6 @@
 [package]
 name = "raster-uncertainty-engine"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 description = "Spatial uncertainty analysis platform for raster and remote-sensing workloads"
@@ -43,7 +43,7 @@ default-members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/shadiaojumao-hyb/raster-uncertainty-engine"
