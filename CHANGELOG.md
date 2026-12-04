@@ -4,6 +4,47 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-04
+
+### Added
+
+- **`uncertain-verify`** — a dedicated verification crate that now hosts both
+  acceptance suites and the Criterion benchmarks; `cargo test --workspace
+  --release` is the single standard test entry point.
+- **`python/raster_uncertainty`** — a typed Python package layered over the
+  compiled extension:
+  - `UncertainRaster` wrapper with automatic `float32 -> float64` conversion,
+    contiguous-memory normalisation and `transform` / `crs` / `nodata`
+    passthrough, plus optional `from_rasterio` / `to_rasterio`;
+  - `_core.pyi` stubs with full `numpy.typing` annotations for all 14 bound
+    functions, including array-shape and variance-vs-sigma conventions.
+- **`python/tests/test_python_api.py`** — 14 pytest cases covering
+  non-contiguous views, float32 inputs through the wrapper, NDVI diagonal vs
+  full covariance, LST variance vs finite differences, spatial stencil
+  validation, Monte-Carlo determinism, blind noise estimation, attribution
+  conservation, zonal/change analysis, cloud-aware fusion, bounded sampling and
+  the end-to-end pipeline.
+- Two acceptance tests for temporal z-score/probability boundaries and for
+  correlation-range fitting at `r0 = 2, 5, 8`.
+
+### Changed
+
+- The root crate is now a pure virtual workspace; the placeholder root
+  `src/lib.rs` and the duplicated `tests/` and `benches/` directories are gone.
+- `uncertain-mc` is split into `random_field`, `welford`, `ops` and `bounded`
+  modules; `uncertain-autodiff` into `dual` and `models`.
+- The PyO3 facade is split into `propagation`, `analytics` and `pipeline`
+  modules and is packaged as `raster_uncertainty._core`; the public
+  `raster_uncertainty` import path and every function signature are unchanged.
+- `docs/release-0.2.0.md` was merged into the single `docs/release.md`.
+- CI now runs `cargo test --workspace --release`, then builds the extension and
+  runs `pytest python/tests -q` followed by the demo.
+
+### Compatibility
+
+No public Rust or Python API was removed or renamed. Rust `cargo test
+--workspace --release`: 47 passed, 1 ignored; Python: 14 passed.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added
@@ -68,5 +109,6 @@ All notable changes to this project are documented here. The format follows
   and the zero-copy PyO3 module.
 - Cross-paradigm acceptance suite and criterion benchmarks.
 
+[0.2.1]: https://github.com/shadiaojumao-hyb/raster-uncertainty-engine/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/shadiaojumao-hyb/raster-uncertainty-engine/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/shadiaojumao-hyb/raster-uncertainty-engine/releases/tag/v0.1.0

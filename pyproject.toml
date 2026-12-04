@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "raster-uncertainty"
-version = "0.2.0"
+version = "0.2.1"
 description = "Spatial uncertainty analysis platform: blind noise estimation, attribution, zonal totals, change confidence, fusion, Monte-Carlo"
 readme = "README.md"
 requires-python = ">=3.8,<3.14"

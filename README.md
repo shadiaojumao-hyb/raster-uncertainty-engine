@@ -213,7 +213,7 @@ raster. `operator` accepts `gaussian | sobel | slope` for `spatial` and
 
 ## Verification
 
-`cargo test --workspace --release` — 45 tests pass, 1 `#[ignore]` stress test:
+`cargo test --workspace --release` — 47 tests pass, 1 `#[ignore]` stress test:
 
 | Check | Result |
 |---|---|
