@@ -29,7 +29,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets
       - name: Tests
-        run: cargo test --release
+        run: cargo test --workspace --release
 
   python:
     runs-on: ubuntu-latest
@@ -44,8 +44,12 @@ jobs:
         run: |
           python -m venv .venv
           . .venv/bin/activate
-          python -m pip install --upgrade pip maturin
+          python -m pip install --upgrade pip maturin pytest numpy
           maturin develop --release
+      - name: Run the Python test suite
+        run: |
+          . .venv/bin/activate
+          pytest python/tests -q
       - name: Run the Python demo
         run: |
           . .venv/bin/activate

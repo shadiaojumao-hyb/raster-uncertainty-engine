@@ -9,87 +9,26 @@
 //! update sequence is independent of the thread count, so the bit pattern of the
 //! output is identical for one or many threads.
 
-use std::sync::Arc;
+mod bounded;
+mod ops;
+mod random_field;
+mod welford;
 
-use ndarray::{Array2, ArrayView2, Zip};
-use rand::Rng;
-use rand::SeedableRng;
-use rand_xoshiro::Xoshiro256PlusPlus;
+pub use bounded::{BoundedDomain, BoundedSampler};
+pub use ops::McOp;
+pub use random_field::{SpatialFieldGenerator, SpectrumKind};
+
+use ndarray::{ArrayView2, Zip};
 use rayon::prelude::*;
-use rustfft::num_complex::Complex;
-use rustfft::{Fft, FftPlanner};
 use uncertain_core::{CoreError, Result};
 
-/// Correlation model for the synthetic field.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SpectrumKind {
-    /// Gaussian correlation `rho(d) = exp(-(d/r0)^2)`.
-    Gaussian,
-    /// Exponential correlation `rho(d) = exp(-d/r0)`.
-    Exponential,
-}
+use random_field::splitmix64;
+use welford::{merge_strips, summarise, Acc};
 
-/// Non-differentiable operators supported by the Monte-Carlo engine.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum McOp {
-    /// Identity (useful for variance validation).
-    Linear,
-    /// Hard threshold segmentation at `threshold`.
-    HardThreshold {
-        /// Segmentation threshold.
-        threshold: f64,
-    },
-    /// 3x3 morphological erosion.
-    Erode,
-    /// 3x3 morphological dilation.
-    Dilate,
-    /// 3x3 morphological opening (erode then dilate).
-    Open,
-}
-
-impl McOp {
-    fn apply(&self, img: &Array2<f64>) -> Array2<f64> {
-        match self {
-            McOp::Linear => img.clone(),
-            McOp::HardThreshold { threshold } => {
-                img.mapv(|v| if v > *threshold { 1.0 } else { 0.0 })
-            }
-            McOp::Erode => morph(img, false),
-            McOp::Dilate => morph(img, true),
-            McOp::Open => morph(&morph(img, false), true),
-        }
-    }
-
-    /// Class label used for flip-rate accounting.
-    fn class_of(&self, value: f64) -> u8 {
-        match self {
-            McOp::HardThreshold { threshold } => u8::from(value > *threshold),
-            _ => 0,
-        }
-    }
-}
-
-fn morph(img: &Array2<f64>, dilate: bool) -> Array2<f64> {
-    let (h, w) = img.dim();
-    let mut out = Array2::<f64>::zeros((h, w));
-    for y in 0..h {
-        for x in 0..w {
-            let mut acc = img[[y, x]];
-            let y0 = y.saturating_sub(1);
-            let y1 = (y + 1).min(h - 1);
-            let x0 = x.saturating_sub(1);
-            let x1 = (x + 1).min(w - 1);
-            for yy in y0..=y1 {
-                for xx in x0..=x1 {
-                    let v = img[[yy, xx]];
-                    acc = if dilate { acc.max(v) } else { acc.min(v) };
-                }
-            }
-            out[[y, x]] = acc;
-        }
-    }
-    out
-}
+/// Number of independent row strips used for parallel accumulation. Fixed so the
+/// merge order — and therefore the bit pattern — never depends on the number of
+/// rayon worker threads.
+const STRIP_COUNT: usize = 64;
 
 /// Monte-Carlo configuration.
 #[derive(Clone, Copy, Debug)]
@@ -118,212 +57,27 @@ impl Default for McConfig {
 /// Monte-Carlo summary rasters.
 pub struct McStats {
     /// Ensemble mean.
-    pub mean: Array2<f64>,
+    pub mean: ndarray::Array2<f64>,
     /// Ensemble variance (biased, `M2 / N`).
-    pub variance: Array2<f64>,
+    pub variance: ndarray::Array2<f64>,
     /// Fraction of realisations whose class differs from the nominal class.
-    pub flip_rate: Array2<f64>,
+    pub flip_rate: ndarray::Array2<f64>,
     /// Binary entropy of `P(class = 1)`.
-    pub entropy: Array2<f64>,
+    pub entropy: ndarray::Array2<f64>,
     /// Realisations actually used.
     pub iterations: usize,
 }
 
-/// Deterministic 2-D correlated-field generator.
-pub struct SpatialFieldGenerator {
-    h: usize,
-    w: usize,
-    row_fwd: Arc<dyn Fft<f64>>,
-    row_inv: Arc<dyn Fft<f64>>,
-    col_fwd: Arc<dyn Fft<f64>>,
-    col_inv: Arc<dyn Fft<f64>>,
-    filter: Array2<f64>,
-    seed: u64,
-}
-
-impl SpatialFieldGenerator {
-    /// Build a generator for an `h x w` field with correlation range `r0`.
-    pub fn new(h: usize, w: usize, r0: f64, spectrum: SpectrumKind, seed: u64) -> Self {
-        assert!(h > 0 && w > 0, "field must be non-empty");
-        let mut planner = FftPlanner::<f64>::new();
-        let row_fwd = planner.plan_fft_forward(w);
-        let row_inv = planner.plan_fft_inverse(w);
-        let col_fwd = planner.plan_fft_forward(h);
-        let col_inv = planner.plan_fft_inverse(h);
-
-        let mut filter = Array2::<f64>::zeros((h, w));
-        for fy in 0..h {
-            let f = signed_freq(fy, h);
-            for fx in 0..w {
-                let fx_c = signed_freq(fx, w);
-                // Amplitude = sqrt(power spectrum); normalisation is applied to
-                // the realised field, so only the shape matters.
-                let r = (fx_c * fx_c + f * f).sqrt();
-                let amp = match spectrum {
-                    SpectrumKind::Gaussian => {
-                        (-0.5 * (std::f64::consts::PI * r0 * r).powi(2)).exp()
-                    }
-                    SpectrumKind::Exponential => {
-                        1.0 / (1.0 + (2.0 * std::f64::consts::PI * r0 * r).powi(2)).powf(0.75)
-                    }
-                };
-                filter[[fy, fx]] = amp;
-            }
-        }
-        // Remove the DC component so every realisation has exactly zero mean.
-        filter[[0, 0]] = 0.0;
-
-        Self {
-            h,
-            w,
-            row_fwd,
-            row_inv,
-            col_fwd,
-            col_inv,
-            filter,
-            seed,
-        }
-    }
-
-    /// Deterministic seed for realisation `k` (splitmix64 mixing).
-    pub fn iteration_seed(&self, k: usize) -> u64 {
-        splitmix64(self.seed ^ splitmix64(k as u64).wrapping_add(0x9E37_79B9_7F4A_7C15))
-    }
-
-    /// Generate realisation `k`: a zero-mean, unit-variance, correlated field.
-    pub fn field(&self, k: usize) -> Array2<f64> {
-        let (h, w) = (self.h, self.w);
-        let mut rng = Xoshiro256PlusPlus::seed_from_u64(self.iteration_seed(k));
-        let mut buf: Vec<Complex<f64>> = Vec::with_capacity(h * w);
-        for _ in 0..h * w {
-            buf.push(Complex::new(normal(&mut rng), normal(&mut rng)));
-        }
-
-        // Forward 2-D FFT: rows, then columns.
-        let mut row = vec![Complex::new(0.0, 0.0); w];
-        for y in 0..h {
-            row.copy_from_slice(&buf[y * w..(y + 1) * w]);
-            self.row_fwd.process(&mut row);
-            buf[y * w..(y + 1) * w].copy_from_slice(&row);
-        }
-        let mut col = vec![Complex::new(0.0, 0.0); h];
-        for x in 0..w {
-            for y in 0..h {
-                col[y] = buf[y * w + x];
-            }
-            self.col_fwd.process(&mut col);
-            for y in 0..h {
-                buf[y * w + x] = col[y];
-            }
-        }
-
-        // Apply the spectral filter.
-        for y in 0..h {
-            for x in 0..w {
-                buf[y * w + x] *= self.filter[[y, x]];
-            }
-        }
-
-        // Inverse 2-D FFT: rows, then columns.
-        for y in 0..h {
-            row.copy_from_slice(&buf[y * w..(y + 1) * w]);
-            self.row_inv.process(&mut row);
-            buf[y * w..(y + 1) * w].copy_from_slice(&row);
-        }
-        for x in 0..w {
-            for y in 0..h {
-                col[y] = buf[y * w + x];
-            }
-            self.col_inv.process(&mut col);
-            for y in 0..h {
-                buf[y * w + x] = col[y];
-            }
-        }
-
-        let norm = 1.0 / (h * w) as f64;
-        let mut out = Array2::<f64>::zeros((h, w));
-        let mut ss = 0.0;
-        for y in 0..h {
-            for x in 0..w {
-                let v = buf[y * w + x].re * norm;
-                out[[y, x]] = v;
-                ss += v * v;
-            }
-        }
-        let rms = (ss / (h * w) as f64).sqrt();
-        if rms > 0.0 {
-            out.mapv_inplace(|v| v / rms);
-        }
-        out
-    }
-}
-
-#[inline]
-fn signed_freq(i: usize, n: usize) -> f64 {
-    let i = i as isize;
-    let n = n as isize;
-    let s = if i <= n / 2 { i } else { i - n };
-    s as f64 / n as f64
-}
-
-#[inline]
-fn splitmix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = x;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
-#[inline]
-fn normal<R: Rng + ?Sized>(rng: &mut R) -> f64 {
-    // Box-Muller; `gen::<f64>()` is uniform in [0, 1).
-    let u1 = rng.gen::<f64>().max(f64::MIN_POSITIVE);
-    let u2 = rng.gen::<f64>();
-    (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Acc {
-    n: f64,
-    mean: f64,
-    m2: f64,
-    positives: u64,
-    flips: u64,
-}
-
-impl Acc {
-    #[inline]
-    fn push(&mut self, v: f64, positive: bool, flipped: bool) {
-        self.n += 1.0;
-        let delta = v - self.mean;
-        self.mean += delta / self.n;
-        self.m2 += delta * (v - self.mean);
-        if positive {
-            self.positives += 1;
-        }
-        if flipped {
-            self.flips += 1;
-        }
-    }
-
-    /// Chan's parallel variance merge.
-    fn merge(&mut self, other: &Acc) {
-        if other.n == 0.0 {
-            return;
-        }
-        if self.n == 0.0 {
-            *self = *other;
-            return;
-        }
-        let n = self.n + other.n;
-        let delta = other.mean - self.mean;
-        self.mean += delta * other.n / n;
-        self.m2 += other.m2 + delta * delta * self.n * other.n / n;
-        self.n = n;
-        self.positives += other.positives;
-        self.flips += other.flips;
-    }
+/// Number of strips and their row bounds for an `h`-row raster.
+fn strip_bounds(h: usize) -> Vec<(usize, usize)> {
+    let strips = STRIP_COUNT.min(h.max(1));
+    (0..strips)
+        .map(|s| {
+            let y0 = s * h / strips;
+            let y1 = (s + 1) * h / strips;
+            (y0, y1)
+        })
+        .collect()
 }
 
 /// Joint Monte-Carlo propagation for an arbitrary pointwise model of several
@@ -373,25 +127,17 @@ where
             )
         })
         .collect();
-    let nominal_owned: Vec<Array2<f64>> = nominals.iter().map(|a| a.to_owned()).collect();
-    let sigma_owned: Vec<Array2<f64>> = sigmas.iter().map(|a| a.to_owned()).collect();
+    let nominal_owned: Vec<ndarray::Array2<f64>> = nominals.iter().map(|a| a.to_owned()).collect();
+    let sigma_owned: Vec<ndarray::Array2<f64>> = sigmas.iter().map(|a| a.to_owned()).collect();
     let n_inputs = nominal_owned.len();
-
-    let strips = STRIP_COUNT.min(h.max(1));
-    let bounds: Vec<(usize, usize)> = (0..strips)
-        .map(|s| {
-            let y0 = s * h / strips;
-            let y1 = (s + 1) * h / strips;
-            (y0, y1)
-        })
-        .collect();
+    let bounds = strip_bounds(h);
     let mut strip_accs: Vec<Vec<Acc>> = bounds
         .iter()
         .map(|&(y0, y1)| vec![Acc::default(); (y1 - y0) * w])
         .collect();
 
     for k in 0..cfg.iterations {
-        let fields: Vec<Array2<f64>> = gens.iter().map(|g| g.field(k)).collect();
+        let fields: Vec<ndarray::Array2<f64>> = gens.iter().map(|g| g.field(k)).collect();
         strip_accs
             .par_iter_mut()
             .zip(bounds.par_iter())
@@ -411,37 +157,16 @@ where
             });
     }
 
-    let mut total = vec![Acc::default(); h * w];
-    for (s, &(y0, y1)) in bounds.iter().enumerate() {
-        for y in y0..y1 {
-            let row = (y - y0) * w;
-            for x in 0..w {
-                total[y * w + x].merge(&strip_accs[s][row + x]);
-            }
-        }
-    }
-    let mut mean = Array2::<f64>::zeros((h, w));
-    let mut variance = Array2::<f64>::zeros((h, w));
-    for y in 0..h {
-        for x in 0..w {
-            let a = total[y * w + x];
-            mean[[y, x]] = a.mean;
-            variance[[y, x]] = if a.n > 0.0 { a.m2 / a.n } else { 0.0 };
-        }
-    }
+    let total = merge_strips(&bounds, &strip_accs, h, w);
+    let (mean, variance, _, _) = summarise(&total, h, w, false);
     Ok(McStats {
         mean,
         variance,
-        flip_rate: Array2::<f64>::zeros((h, w)),
-        entropy: Array2::<f64>::zeros((h, w)),
+        flip_rate: ndarray::Array2::<f64>::zeros((h, w)),
+        entropy: ndarray::Array2::<f64>::zeros((h, w)),
         iterations: cfg.iterations,
     })
 }
-
-/// Number of independent row strips used for parallel accumulation. Fixed so the
-/// merge order — and therefore the bit pattern — never depends on the number of
-/// rayon worker threads.
-const STRIP_COUNT: usize = 64;
 
 /// Run the Monte-Carlo engine.
 pub fn run_monte_carlo(
@@ -463,16 +188,7 @@ pub fn run_monte_carlo(
         ));
     }
     let gen = SpatialFieldGenerator::new(h, w, cfg.range, cfg.spectrum, cfg.seed);
-
-    let strips = STRIP_COUNT.min(h.max(1));
-    let bounds: Vec<(usize, usize)> = (0..strips)
-        .map(|s| {
-            let y0 = s * h / strips;
-            let y1 = (s + 1) * h / strips;
-            (y0, y1)
-        })
-        .collect();
-
+    let bounds = strip_bounds(h);
     let mut strip_accs: Vec<Vec<Acc>> = bounds
         .iter()
         .map(|&(y0, y1)| vec![Acc::default(); (y1 - y0) * w])
@@ -480,12 +196,12 @@ pub fn run_monte_carlo(
 
     let nominal_owned = nominal.to_owned();
     let sigma_owned = sigma.to_owned();
-    let nominal_class: Array2<u8> = nominal_owned.mapv(|v| op.class_of(v));
+    let nominal_class: ndarray::Array2<u8> = nominal_owned.mapv(|v| op.class_of(v));
 
     for k in 0..cfg.iterations {
         let field = gen.field(k);
         // Perturbed realisation, computed in one fused pass.
-        let mut real = Array2::<f64>::zeros((h, w));
+        let mut real = ndarray::Array2::<f64>::zeros((h, w));
         Zip::from(&mut real)
             .and(&nominal_owned)
             .and(&sigma_owned)
@@ -514,37 +230,8 @@ pub fn run_monte_carlo(
     }
 
     // Deterministic merge in strip order.
-    let mut total = vec![Acc::default(); h * w];
-    for (s, &(y0, y1)) in bounds.iter().enumerate() {
-        for y in y0..y1 {
-            let row = (y - y0) * w;
-            for x in 0..w {
-                total[y * w + x].merge(&strip_accs[s][row + x]);
-            }
-        }
-    }
-
-    let mut mean = Array2::<f64>::zeros((h, w));
-    let mut variance = Array2::<f64>::zeros((h, w));
-    let mut flip_rate = Array2::<f64>::zeros((h, w));
-    let mut entropy = Array2::<f64>::zeros((h, w));
-    for y in 0..h {
-        for x in 0..w {
-            let a = total[y * w + x];
-            mean[[y, x]] = a.mean;
-            variance[[y, x]] = if a.n > 0.0 { a.m2 / a.n } else { 0.0 };
-            if matches!(op, McOp::HardThreshold { .. }) {
-                let p = a.positives as f64 / a.n;
-                flip_rate[[y, x]] = a.flips as f64 / a.n;
-                entropy[[y, x]] = if p <= 0.0 || p >= 1.0 {
-                    0.0
-                } else {
-                    -p * p.ln() - (1.0 - p) * (1.0 - p).ln()
-                };
-            }
-        }
-    }
-
+    let total = merge_strips(&bounds, &strip_accs, h, w);
+    let (mean, variance, flip_rate, entropy) = summarise(&total, h, w, op.is_thresholded());
     Ok(McStats {
         mean,
         variance,
@@ -552,135 +239,6 @@ pub fn run_monte_carlo(
         entropy,
         iterations: cfg.iterations,
     })
-}
-
-/// Physical bounds for Monte-Carlo perturbation sampling.
-///
-/// Bounded domains sample in an unbounded logit space and map the correlated
-/// Gaussian field back with a smooth logistic transform, so every realisation
-/// stays inside the physical interval without clipping artefacts.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum BoundedDomain {
-    /// No bounds; samples are `nominal + sigma * field`.
-    Unbounded,
-    /// `[0, 1]` — reflectance, fractional cover.
-    UnitInterval,
-    /// `[-1, 1]` — NDVI / NDWI.
-    SymmetricUnit,
-    /// Arbitrary `[a, b]` with `a < b`.
-    Custom(f64, f64),
-}
-
-impl BoundedDomain {
-    /// The interval, or `None` for [`BoundedDomain::Unbounded`].
-    pub fn bounds(self) -> Option<(f64, f64)> {
-        match self {
-            BoundedDomain::Unbounded => None,
-            BoundedDomain::UnitInterval => Some((0.0, 1.0)),
-            BoundedDomain::SymmetricUnit => Some((-1.0, 1.0)),
-            BoundedDomain::Custom(a, b) => Some((a, b)),
-        }
-    }
-
-    fn map(self, eta: f64) -> f64 {
-        match self.bounds() {
-            None => eta,
-            Some((a, b)) => {
-                let s = 1.0 / (1.0 + (-eta).exp());
-                (a + (b - a) * s).clamp(a, b)
-            }
-        }
-    }
-}
-
-/// Deterministic bounded sampler: `x = domain.map(logit(x0) + sigma_eta * z)`.
-pub struct BoundedSampler {
-    nominal: Array2<f64>,
-    logit0: Array2<f64>,
-    sigma_eta: Array2<f64>,
-    domain: BoundedDomain,
-    generator: SpatialFieldGenerator,
-}
-
-impl BoundedSampler {
-    /// Build a sampler; `sigma` is the standard deviation in the output space.
-    pub fn new(
-        nominal: ArrayView2<f64>,
-        sigma: ArrayView2<f64>,
-        domain: BoundedDomain,
-        cfg: &McConfig,
-    ) -> Result<Self> {
-        let (h, w) = nominal.dim();
-        if sigma.dim() != (h, w) {
-            return Err(CoreError::ShapeMismatch {
-                expected: format!("sigma [{h}, {w}]"),
-                got: format!("{:?}", sigma.dim()),
-            });
-        }
-        if sigma.iter().any(|s| !s.is_finite() || *s < 0.0) {
-            return Err(CoreError::InvalidGeometry(
-                "sigma must be finite and non-negative".into(),
-            ));
-        }
-        if nominal.iter().any(|v| !v.is_finite()) {
-            return Err(CoreError::InvalidGeometry(
-                "nominal values must be finite".into(),
-            ));
-        }
-        if let Some((a, b)) = domain.bounds() {
-            if !(a.is_finite() && b.is_finite() && a < b) {
-                return Err(CoreError::InvalidGeometry(
-                    "bounded domain needs finite a < b".into(),
-                ));
-            }
-        }
-        let mut logit0 = Array2::<f64>::zeros((h, w));
-        let mut sigma_eta = Array2::<f64>::zeros((h, w));
-        for y in 0..h {
-            for x in 0..w {
-                let s = sigma[[y, x]];
-                match domain.bounds() {
-                    None => {
-                        logit0[[y, x]] = nominal[[y, x]];
-                        sigma_eta[[y, x]] = s;
-                    }
-                    Some((a, b)) => {
-                        let u = ((nominal[[y, x]] - a) / (b - a)).clamp(1e-9, 1.0 - 1e-9);
-                        logit0[[y, x]] = (u / (1.0 - u)).ln();
-                        // Delta-method conversion of an output-space sigma.
-                        sigma_eta[[y, x]] = s / (u * (1.0 - u));
-                    }
-                }
-            }
-        }
-        Ok(Self {
-            nominal: nominal.to_owned(),
-            logit0,
-            sigma_eta,
-            domain,
-            generator: SpatialFieldGenerator::new(h, w, cfg.range, cfg.spectrum, cfg.seed),
-        })
-    }
-
-    /// The configured domain.
-    pub fn domain(&self) -> BoundedDomain {
-        self.domain
-    }
-
-    /// Deterministic realisation `k`, guaranteed inside the physical bounds.
-    pub fn sample(&self, k: usize) -> Array2<f64> {
-        let field = self.generator.field(k);
-        let (h, w) = self.nominal.dim();
-        let mut out = Array2::<f64>::zeros((h, w));
-        for y in 0..h {
-            for x in 0..w {
-                out[[y, x]] = self
-                    .domain
-                    .map(self.logit0[[y, x]] + self.sigma_eta[[y, x]] * field[[y, x]]);
-            }
-        }
-        out
-    }
 }
 
 /// Monte-Carlo propagation restricted to a physical domain.
@@ -702,16 +260,9 @@ pub fn run_monte_carlo_bounded(
     let sampler = BoundedSampler::new(nominal, sigma, domain, cfg)?;
     let nominal_owned = nominal.to_owned();
     let (h, w) = nominal_owned.dim();
-    let nominal_class: Array2<u8> = nominal_owned.mapv(|v| op.class_of(v));
+    let nominal_class: ndarray::Array2<u8> = nominal_owned.mapv(|v| op.class_of(v));
 
-    let strips = STRIP_COUNT.min(h.max(1));
-    let bounds: Vec<(usize, usize)> = (0..strips)
-        .map(|s| {
-            let y0 = s * h / strips;
-            let y1 = (s + 1) * h / strips;
-            (y0, y1)
-        })
-        .collect();
+    let bounds = strip_bounds(h);
     let mut strip_accs: Vec<Vec<Acc>> = bounds
         .iter()
         .map(|&(y0, y1)| vec![Acc::default(); (y1 - y0) * w])
@@ -741,36 +292,8 @@ pub fn run_monte_carlo_bounded(
             });
     }
 
-    let mut total = vec![Acc::default(); h * w];
-    for (s, &(y0, y1)) in bounds.iter().enumerate() {
-        for y in y0..y1 {
-            let row = (y - y0) * w;
-            for x in 0..w {
-                total[y * w + x].merge(&strip_accs[s][row + x]);
-            }
-        }
-    }
-
-    let mut mean = Array2::<f64>::zeros((h, w));
-    let mut variance = Array2::<f64>::zeros((h, w));
-    let mut flip_rate = Array2::<f64>::zeros((h, w));
-    let mut entropy = Array2::<f64>::zeros((h, w));
-    for y in 0..h {
-        for x in 0..w {
-            let a = total[y * w + x];
-            mean[[y, x]] = a.mean;
-            variance[[y, x]] = if a.n > 0.0 { a.m2 / a.n } else { 0.0 };
-            if matches!(op, McOp::HardThreshold { .. }) {
-                let p = a.positives as f64 / a.n;
-                flip_rate[[y, x]] = a.flips as f64 / a.n;
-                entropy[[y, x]] = if p <= 0.0 || p >= 1.0 {
-                    0.0
-                } else {
-                    -p * p.ln() - (1.0 - p) * (1.0 - p).ln()
-                };
-            }
-        }
-    }
+    let total = merge_strips(&bounds, &strip_accs, h, w);
+    let (mean, variance, flip_rate, entropy) = summarise(&total, h, w, op.is_thresholded());
     Ok(McStats {
         mean,
         variance,

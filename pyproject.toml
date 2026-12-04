@@ -31,6 +31,11 @@ Issues = "https://github.com/shadiaojumao-hyb/raster-uncertainty-engine/issues"
 
 [tool.maturin]
 manifest-path = "crates/uncertain-py/Cargo.toml"
-module-name = "raster_uncertainty"
+python-source = "python"
+module-name = "raster_uncertainty._core"
 features = ["extension-module"]
 strip = true
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+addopts = "-q"

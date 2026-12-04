@@ -213,7 +213,7 @@ raster. `operator` accepts `gaussian | sobel | slope` for `spatial` and
 
 ## Verification
 
-`cargo test --release` — 45 tests pass, 1 `#[ignore]` stress test:
+`cargo test --workspace --release` — 45 tests pass, 1 `#[ignore]` stress test:
 
 | Check | Result |
 |---|---|
@@ -261,10 +261,9 @@ crates/uncertain-attribution variance shares and dominant-source mapping
 crates/uncertain-zonal     FFT correlation-aware zonal totals
 crates/uncertain-temporal  bi-temporal change significance
 crates/uncertain-fusion    precision-weighted multi-source fusion
-crates/uncertain-py        PyO3/rust-numpy bindings (raster_uncertainty)
-tests/cross_paradigm_verify.rs    forward-propagation acceptance suite
-tests/extended_platform_verify.rs analysis-platform acceptance suite
-benches/engine_bench.rs           criterion benchmarks
+crates/uncertain-py        PyO3/rust-numpy bindings (raster_uncertainty._core)
+crates/uncertain-verify    workspace acceptance suites and Criterion benches
+python/raster_uncertainty  typed Python package, UncertainRaster, .pyi stubs
 examples/python_demo.py           forward-kernel Python demo
 examples/single_image_demo.py     zero-prior end-to-end Python demo
 ```
@@ -273,10 +272,12 @@ examples/single_image_demo.py     zero-prior end-to-end Python demo
 
 ```bash
 cargo fmt --all -- --check
-cargo test --release
-cargo test --release -- --ignored     # 16384² memmap stress (~8.6 GB disk)
-cargo bench --bench engine_bench
-python -m maturin develop --release && python examples/python_demo.py
+cargo test --workspace --release
+cargo test --workspace --release -- --ignored   # 16384² memmap stress
+cargo bench -p uncertain-verify --bench engine_bench
+python -m maturin develop --release
+pytest python/tests -q
+python examples/python_demo.py
 python examples/single_image_demo.py
 ```
 

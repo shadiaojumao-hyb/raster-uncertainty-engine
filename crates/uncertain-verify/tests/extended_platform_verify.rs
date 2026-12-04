@@ -9,10 +9,14 @@ use rand::SeedableRng;
 use rand_xoshiro::Xoshiro256PlusPlus;
 use uncertain_attribution::{attribute, share_conservation_error, AttributionCovariance};
 use uncertain_autodiff::{invert_lst, Dual, Planck};
-use uncertain_estimator::{estimate, immerkaer_sigma, EstimatorConfig};
+use uncertain_estimator::{estimate, estimate_range, immerkaer_sigma, EstimatorConfig};
 use uncertain_fusion::fuse;
-use uncertain_mc::{run_monte_carlo_bounded, BoundedDomain, BoundedSampler, McConfig, McOp};
+use uncertain_mc::{
+    run_monte_carlo_bounded, BoundedDomain, BoundedSampler, McConfig, McOp, SpatialFieldGenerator,
+    SpectrumKind,
+};
 use uncertain_spatial::GaussianCorrelation;
+use uncertain_temporal::{detect_change, norm_cdf};
 use uncertain_zonal::{zonal_variance, zonal_variance_bruteforce};
 
 fn gaussian(rng: &mut Xoshiro256PlusPlus) -> f64 {
@@ -231,4 +235,83 @@ fn bounded_monte_carlo_never_leaves_unit_interval() {
     assert!(stats.mean.iter().all(|v| *v >= 0.0 && *v <= 1.0));
     assert!(stats.variance.iter().all(|v| *v >= 0.0 && v.is_finite()));
     assert!(stats.flip_rate.iter().all(|v| *v >= 0.0 && *v <= 1.0));
+}
+
+/// 6. Temporal Z-score and change-probability boundaries.
+#[test]
+fn temporal_z_score_and_probability_boundaries() {
+    let (h, w) = (8, 8);
+    let first = Array2::from_elem((h, w), 10.0);
+    let second = Array2::from_elem((h, w), 14.0);
+    let v1 = Array2::from_elem((h, w), 1.0);
+    let v2 = Array2::from_elem((h, w), 1.0);
+
+    let result = detect_change(first.view(), v1.view(), second.view(), v2.view(), 0.0, 3.0)
+        .expect("valid change inputs");
+    let sigma = 2.0f64.sqrt();
+    let expected_z = 4.0 / sigma;
+    assert!((result.delta[[4, 4]] - 4.0).abs() < 1e-12);
+    assert!((result.delta_variance[[4, 4]] - 2.0).abs() < 1e-12);
+    assert!((result.z_score[[4, 4]] - expected_z).abs() < 1e-12);
+    let expected_p = 2.0 * norm_cdf(-expected_z);
+    assert!((result.p_value[[4, 4]] - expected_p).abs() < 1e-12);
+    // P(|Δ| > 3) with Δ ~ N(4, 2).
+    let expected_change = 1.0 - (norm_cdf((3.0 - 4.0) / sigma) - norm_cdf((-3.0 - 4.0) / sigma));
+    assert!((result.change_probability[[4, 4]] - expected_change).abs() < 1e-12);
+    assert!(result.p_value.iter().all(|p| (0.0..=1.0).contains(p)));
+    assert!(result
+        .change_probability
+        .iter()
+        .all(|p| (0.0..=1.0).contains(p)));
+
+    // A larger threshold must lower the probability of a material change.
+    let strict = detect_change(first.view(), v1.view(), second.view(), v2.view(), 0.0, 20.0)
+        .expect("valid change inputs");
+    assert!(strict.change_probability[[0, 0]] < result.change_probability[[0, 0]]);
+    assert!(strict.change_probability[[0, 0]] < 1e-6);
+
+    // Perfect negative correlation doubles the difference variance.
+    let anti = detect_change(first.view(), v1.view(), second.view(), v2.view(), -1.0, 3.0)
+        .expect("valid change inputs");
+    assert!((anti.delta_variance[[0, 0]] - 4.0).abs() < 1e-12);
+    assert!(anti.z_score[[0, 0]] < result.z_score[[0, 0]]);
+
+    // Positive correlation shrinks it; z grows accordingly.
+    let correlated = detect_change(first.view(), v1.view(), second.view(), v2.view(), 0.9, 3.0)
+        .expect("valid change inputs");
+    assert!(correlated.delta_variance[[0, 0]] < result.delta_variance[[0, 0]]);
+    assert!(correlated.z_score[[0, 0]] > result.z_score[[0, 0]]);
+}
+
+/// 7. Range fitting accuracy across several true correlation lengths.
+#[test]
+fn estimator_recovers_different_correlation_ranges() {
+    let true_ranges = [2.0f64, 5.0, 8.0];
+    let mut estimates = Vec::new();
+    for (i, &r0) in true_ranges.iter().enumerate() {
+        let field =
+            SpatialFieldGenerator::new(256, 256, r0, SpectrumKind::Exponential, 100 + i as u64)
+                .field(0);
+        let (fitted, correlogram) = estimate_range(field.view(), 32, 5, 0.05);
+        assert_eq!(correlogram.len(), 5);
+        assert!(correlogram[0] > 0.0, "lag-1 correlation must be positive");
+        estimates.push(fitted);
+        let rel = (fitted - r0).abs() / r0;
+        assert!(
+            rel < 0.35,
+            "range {r0}: fitted {fitted} (relative error {rel})"
+        );
+    }
+    assert!(
+        estimates.windows(2).all(|pair| pair[0] < pair[1]),
+        "fitted ranges must increase with the true range: {estimates:?}"
+    );
+
+    // Degenerate input is rejected rather than silently returning a range.
+    let tiny = EstimatorConfig {
+        block: 32,
+        max_lag: 5,
+        flat_fraction: 0.05,
+    };
+    assert!(estimate(Array2::<f64>::zeros((2, 2)).view(), tiny).is_err());
 }

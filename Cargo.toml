@@ -1,18 +1,3 @@
-[package]
-name = "raster-uncertainty-engine"
-version = "0.2.0"
-edition = "2021"
-publish = false
-description = "Spatial uncertainty analysis platform for raster and remote-sensing workloads"
-license = "MIT OR Apache-2.0"
-repository.workspace = true
-keywords = ["remote-sensing", "uncertainty", "ndvi", "geospatial", "rust"]
-categories = ["science", "mathematics"]
-
-[lib]
-name = "raster_uncertainty_engine"
-path = "src/lib.rs"
-
 [workspace]
 members = [
     "crates/uncertain-core",
@@ -26,9 +11,11 @@ members = [
     "crates/uncertain-temporal",
     "crates/uncertain-fusion",
     "crates/uncertain-py",
+    "crates/uncertain-verify",
 ]
+# `uncertain-py` is a cdylib facade built by maturin; it is not part of the
+# default `cargo test` set. `cargo test --workspace` remains the full entry point.
 default-members = [
-    ".",
     "crates/uncertain-core",
     "crates/uncertain-bandmath",
     "crates/uncertain-autodiff",
@@ -39,6 +26,7 @@ default-members = [
     "crates/uncertain-zonal",
     "crates/uncertain-temporal",
     "crates/uncertain-fusion",
+    "crates/uncertain-verify",
 ]
 resolver = "2"
 
@@ -71,27 +59,6 @@ uncertain-attribution = { path = "crates/uncertain-attribution" }
 uncertain-zonal = { path = "crates/uncertain-zonal" }
 uncertain-temporal = { path = "crates/uncertain-temporal" }
 uncertain-fusion = { path = "crates/uncertain-fusion" }
-
-[dev-dependencies]
-uncertain-core = { workspace = true }
-uncertain-estimator = { workspace = true }
-uncertain-attribution = { workspace = true }
-uncertain-zonal = { workspace = true }
-uncertain-temporal = { workspace = true }
-uncertain-fusion = { workspace = true }
-uncertain-bandmath = { workspace = true }
-uncertain-autodiff = { workspace = true }
-uncertain-spatial = { workspace = true }
-uncertain-mc = { workspace = true }
-ndarray = { workspace = true }
-rayon = { workspace = true }
-rand = { workspace = true }
-rand_xoshiro = { workspace = true }
-criterion = { workspace = true }
-
-[[bench]]
-name = "engine_bench"
-harness = false
 
 [profile.release]
 opt-level = 3

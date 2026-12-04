@@ -1,0 +1,33 @@
+[package]
+name = "uncertain-verify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Workspace-level integration tests and Criterion benchmarks"
+
+[lib]
+name = "uncertain_verify"
+path = "src/lib.rs"
+
+[dev-dependencies]
+uncertain-core = { workspace = true }
+uncertain-bandmath = { workspace = true }
+uncertain-autodiff = { workspace = true }
+uncertain-spatial = { workspace = true }
+uncertain-mc = { workspace = true }
+uncertain-estimator = { workspace = true }
+uncertain-attribution = { workspace = true }
+uncertain-zonal = { workspace = true }
+uncertain-temporal = { workspace = true }
+uncertain-fusion = { workspace = true }
+ndarray = { workspace = true }
+rayon = { workspace = true }
+rand = { workspace = true }
+rand_xoshiro = { workspace = true }
+criterion = { workspace = true }
+
+[[bench]]
+name = "engine_bench"
+harness = false

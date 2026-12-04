@@ -643,27 +643,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "raster-uncertainty-engine"
-version = "0.2.0"
-dependencies = [
- "criterion",
- "ndarray",
- "rand",
- "rand_xoshiro",
- "rayon",
- "uncertain-attribution",
- "uncertain-autodiff",
- "uncertain-bandmath",
- "uncertain-core",
- "uncertain-estimator",
- "uncertain-fusion",
- "uncertain-mc",
- "uncertain-spatial",
- "uncertain-temporal",
- "uncertain-zonal",
-]
-
-[[package]]
 name = "rawpointer"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -992,6 +971,27 @@ dependencies = [
  "ndarray",
  "rayon",
  "uncertain-core",
+]
+
+[[package]]
+name = "uncertain-verify"
+version = "0.2.0"
+dependencies = [
+ "criterion",
+ "ndarray",
+ "rand",
+ "rand_xoshiro",
+ "rayon",
+ "uncertain-attribution",
+ "uncertain-autodiff",
+ "uncertain-bandmath",
+ "uncertain-core",
+ "uncertain-estimator",
+ "uncertain-fusion",
+ "uncertain-mc",
+ "uncertain-spatial",
+ "uncertain-temporal",
+ "uncertain-zonal",
 ]
 
 [[package]]
